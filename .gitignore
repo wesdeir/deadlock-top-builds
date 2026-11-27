@@ -1,0 +1,6 @@
+# generated
+site/data/
+mod/panorama/layout/
+dist/
+__pycache__/
+*.pyc

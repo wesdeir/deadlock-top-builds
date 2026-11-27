@@ -1,0 +1,163 @@
+#TopBuilds
+{
+	width: 380px;
+	height: 100%;
+	flow-children: down;
+	padding: 10px;
+	background-color: #151311;
+	border-right: 1px solid #3a342c;
+}
+
+.tbHeader
+{
+	width: 100%;
+	flow-children: right;
+	margin-bottom: 8px;
+}
+
+.tbTitle
+{
+	font-size: 20px;
+	font-weight: bold;
+	color: #e8c274;
+	vertical-align: center;
+	margin-right: 10px;
+}
+
+#TBHeroButton
+{
+	width: fill-parent-flow(1.0);
+	padding: 5px 8px;
+	background-color: #2a2621;
+	margin-right: 6px;
+}
+
+#TBReload
+{
+	padding: 5px 8px;
+	background-color: #2a2621;
+}
+
+#TBHeroButton:hover, #TBReload:hover, .tbHeroChoice:hover, .tbRow:hover
+{
+	background-color: #3d372e;
+}
+
+#TBHeroName, .tbReloadLabel
+{
+	font-size: 16px;
+	color: #f1e9dc;
+}
+
+#TBStatus
+{
+	width: 100%;
+	font-size: 15px;
+	color: #c9bfae;
+	margin-bottom: 8px;
+}
+
+#TBStatus.tbEmpty
+{
+	visibility: collapse;
+}
+
+#TBHeroGrid
+{
+	width: 100%;
+	height: fill-parent-flow(1.0);
+	flow-children: right-wrap;
+	overflow: squish scroll;
+	visibility: collapse;
+}
+
+#TBList
+{
+	width: 100%;
+	height: fill-parent-flow(1.0);
+	flow-children: down;
+	overflow: squish scroll;
+}
+
+#TopBuilds.tbPicking #TBHeroGrid
+{
+	visibility: visible;
+}
+
+#TopBuilds.tbPicking #TBList
+{
+	visibility: collapse;
+}
+
+.tbHeroChoice
+{
+	width: 118px;
+	height: 32px;
+	margin: 0px 2px 2px 0px;
+	background-color: #221f1b;
+}
+
+.tbHeroChoiceName
+{
+	font-size: 14px;
+	color: #f1e9dc;
+	horizontal-align: center;
+	vertical-align: center;
+}
+
+.tbRow
+{
+	width: 100%;
+	flow-children: down;
+	padding: 8px;
+	margin-bottom: 4px;
+	background-color: #221f1b;
+}
+
+.tbName
+{
+	width: 100%;
+	font-size: 16px;
+	font-weight: bold;
+	color: #f1e9dc;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tbAuthor
+{
+	font-size: 14px;
+	color: #c9bfae;
+}
+
+.tbTags
+{
+	font-size: 13px;
+	color: #e8c274;
+}
+
+.tbStats
+{
+	font-size: 13px;
+	color: #968d7f;
+}
+
+#TBFooter
+{
+	width: 100%;
+	font-size: 12px;
+	color: #7d756a;
+	margin-top: 6px;
+}
+
+#TBFooter.tbStale
+{
+	color: #e08a5a;
+}
+
+.tbBridge
+{
+	width: 2px;
+	height: 2px;
+	opacity: 0.01;
+}

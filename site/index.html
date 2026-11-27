@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'">
+<title>TB_INIT</title>
+</head>
+<body>
+<p>Data page for the Deadlock Top Builds mod. Build data comes from the community <a href="https://deadlock-api.com">Deadlock API</a>.</p>
+<script>
+// The mod can only read this page's title, and only talk to it through the URL fragment.
+//   request: #{"q": request number, "f": "index" or a hero id, "p": part number, "a": attempt}
+//   reply:   title "TB|q|1|part|total|chunk"   (chunks join into the URL-encoded JSON file)
+//            title "TB|q|0|0|0|message"        (failed)
+(function () {
+  'use strict';
+  var CHUNK = 1500;                       // Chromium cuts titles at 4096 characters
+  var files = Object.create(null);
+
+  function load(name) {
+    if (!files[name]) {
+      files[name] = fetch('data/' + name + '.json?t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.text();
+        })
+        .then(encodeURIComponent)
+        .catch(function (e) { delete files[name]; throw e; });
+    }
+    return files[name];
+  }
+
+  function handle() {
+    var m;
+    try { m = JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch (e) { return; }
+    if (!m || !Number.isInteger(m.q) || !Number.isInteger(m.p) || m.p < 0) return;
+    if (typeof m.f !== 'string' || !/^(index|\d{1,4})$/.test(m.f)) return;
+    load(m.f).then(function (text) {
+      var total = Math.max(1, Math.ceil(text.length / CHUNK));
+      document.title = ['TB', m.q, 1, m.p, total, text.slice(m.p * CHUNK, (m.p + 1) * CHUNK)].join('|');
+    }).catch(function (e) {
+      document.title = ['TB', m.q, 0, 0, 0, encodeURIComponent(String(e && e.message || e))].join('|');
+    });
+  }
+
+  window.addEventListener('hashchange', handle);
+  if (location.hash.length > 1) handle(); else document.title = 'TB_READY';
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+{
+  "_help": "Authors you want marked as trusted. Key = the author's SteamID3 (account id), value = any note.",
+  "authors": {}
+}

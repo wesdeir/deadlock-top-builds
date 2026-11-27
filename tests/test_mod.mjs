@@ -1,0 +1,209 @@
+// Runs the real mod script against the real data page script, with a stand-in for the game's UI engine.
+// Needs a generated feed in site/data (python feed/make_feed.py) and the layout (python mod/make_layout.py).
+//   node tests/test_mod.mjs
+// This proves the logic and the data protocol. It cannot prove the game's engine behaves like the stand-in.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+const SITE = 'https://example.test/top-builds/';
+const modSource = read('mod/panorama/scripts/topbuilds.js').replace('__SITE_URL__', SITE);
+const pageSource = read('site/index.html').match(/<script>([\s\S]*?)<\/script>/)[1];
+const layout = read('mod/panorama/layout/citadel_ui_build_selector.xml');
+
+class Panel {
+  constructor(type, id = '') { Object.assign(this, { type, id, classes: new Set(), children: [], parent: null, text: '', events: {}, attrs: {} }); }
+  add(child) { child.parent = this; this.children.push(child); return child; }
+  all() { return this.children.flatMap((c) => [c, ...c.all()]); }
+  FindChildTraverse(id) { return this.all().find((p) => p.id === id) || null; }
+  FindChildrenWithClassTraverse(c) { return this.all().filter((p) => p.classes.has(c)); }
+  GetParent() { return this.parent; }
+  AddClass(c) { this.classes.add(c); }
+  BHasClass(c) { return this.classes.has(c); }
+  SetHasClass(c, on) { on ? this.classes.add(c) : this.classes.delete(c); }
+  SetPanelEvent(name, fn) { this.events[name] = fn; }
+  RemoveAndDeleteChildren() { this.children = []; }
+  SetAttributeInt(k, v) { this.attrs[k] = v; }
+  GetAttributeInt(k, d) { return this.attrs[k] ?? d; }
+}
+
+// the panels the script looks up, built from the generated layout so a missing id or class fails the test
+function panelsFromLayout() {
+  const top = new Panel('Root');
+  const context = top.add(new Panel('CitadelHeroBuildsSelector'));
+  const stack = [context];
+  const body = layout.slice(layout.indexOf('<CitadelHeroBuildsSelector>') + '<CitadelHeroBuildsSelector>'.length,
+    layout.lastIndexOf('</CitadelHeroBuildsSelector>'));
+  for (const m of body.matchAll(/<(\/?)([A-Za-z]+)((?:\s+[\w-]+="[^"]*")*)\s*(\/?)>/g)) {
+    const [, closing, type, attrs, selfClosing] = m;
+    if (closing) { stack.pop(); continue; }
+    const attr = Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]]));
+    const p = stack.at(-1).add(new Panel(type, attr.id || ''));
+    (attr.class || '').split(/\s+/).filter(Boolean).forEach((c) => p.AddClass(c));
+    p.text = attr.text || '';
+    if (!selfClosing) stack.push(p);
+  }
+  // the detail pane comes from another layout file
+  const idLabel = context.FindChildTraverse('BuildDetails').add(new Panel('Label'));
+  idLabel.AddClass('BuildID');
+  return { top, context, idLabel };
+}
+
+function game({ offline = false, data = (name) => read(`site/data/${name}.json`) } = {}) {
+  let { top, context, idLabel } = panelsFromLayout();
+  const timers = [];
+  const activated = [];
+  const logs = [];
+  let now = 0;
+  let titleHandler = null;
+  let bridge = null;
+  let page = null;
+  let requests = 0;
+
+  // the browser panel: loads the data page, and a new fragment on the same address fires hashchange
+  function browse(url) {
+    const [address, hash = ''] = url.split('#');
+    assert.ok(address.startsWith(SITE + 'index.html?s='), 'unexpected address ' + address);
+    if (offline) return;
+    requests++;
+    if (!page || page.address !== address) {
+      const listeners = {};
+      const location = { hash: '#' + hash };
+      let title = '';
+      page = { address, location, listeners };
+      const sandbox = {
+        location,
+        window: { addEventListener: (n, fn) => { listeners[n] = fn; } },
+        document: {
+          get title() { return title; },
+          set title(v) {
+            assert.ok(v.length <= 4096, 'title too long for the browser');
+            assert.equal(v, v.trim().replace(/\s+/g, ' '), 'title would be changed by the browser');
+            if (v !== title) { title = v; queueMicrotask(() => titleHandler(bridge, v)); }
+          },
+        },
+        fetch: async (u) => {
+          const name = u.match(/^data\/(\w+)\.json\?t=\d+$/)[1];
+          try { const body = data(name); return { ok: true, text: async () => body }; }
+          catch { return { ok: false, status: 404 }; }
+        },
+        JSON, Math, Number, Object, String, Date, Error, encodeURIComponent, decodeURIComponent,
+      };
+      vm.runInNewContext(pageSource, sandbox);
+    } else {
+      page.location.hash = '#' + hash;
+      page.listeners.hashchange();
+    }
+  }
+
+  const $ = {
+    GetContextPanel: () => context,
+    Msg: (s) => logs.push(s),
+    Schedule: (s, fn) => timers.push({ at: now + s, fn }),
+    CreatePanel: (type, parent, id) => {
+      const p = parent.add(new Panel(type, id));
+      if (type === 'CitadelHTMLPanel') { bridge = p; p.SetURL = (u) => queueMicrotask(() => browse(u)); }
+      return p;
+    },
+    RegisterEventHandler: (name, panel, fn) => { assert.equal(name, 'HTMLTitle'); titleHandler = fn; },
+    DispatchEvent: (name, panel) => activated.push(panel.id || [...panel.classes].join(' ')),
+  };
+  const run = () => vm.runInNewContext(modSource, { $, Date, JSON, Math, Number, String, Array, encodeURIComponent, decodeURIComponent });
+  async function advance(seconds) {
+    const end = now + seconds;
+    for (;;) {
+      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+      timers.sort((a, b) => a.at - b.at);
+      if (!timers.length || timers[0].at > end) break;
+      const t = timers.shift();
+      now = t.at;
+      t.fn();
+    }
+    now = end;
+  }
+  const el = (id) => context.FindChildTraverse(id);
+  const rows = () => el('TBList').children;
+  const rowText = (r) => r.children.map((c) => c.text).join(' / ');
+  const press = (p) => p.events.onactivate();
+  return { run, advance, el, rows, rowText, press, idLabel, activated, logs, context, top, requests: () => requests };
+}
+
+const feedIndex = JSON.parse(read('site/data/index.json'));
+const heroFile = (id) => JSON.parse(read(`site/data/${id}.json`));
+const idOf = (name) => feedIndex.heroes.find((h) => h[1] === name)[0];
+const pick = (g, name) => g.press(g.el('TBHeroGrid').children.find((b) => b.children[0].text === name));
+let passed = 0;
+async function test(name, fn) { await fn(); passed++; console.log('ok -', name); }
+
+await test('first open loads the index and offers every hero', async () => {
+  const g = game(); g.run(); await g.advance(5);
+  assert.equal(g.el('TBHeroGrid').children.length, feedIndex.heroes.length);
+  assert.ok(g.el('TopBuilds').BHasClass('tbPicking'));
+  assert.match(g.el('TBFooter').text, /Updated \d{4}-\d\d-\d\d/);
+});
+
+await test('every hero loads and lists exactly its builds', async () => {
+  const g = game(); g.run(); await g.advance(5);
+  for (const [id, name, count] of feedIndex.heroes) {
+    pick(g, name); await g.advance(2);
+    assert.equal(g.el('TBHeroName').text, name);
+    assert.equal(g.rows().length, count, name);
+    assert.equal(g.rows().length, heroFile(id).builds.length);
+  }
+});
+
+await test('clicking a build searches for its BuildID in the game browser', async () => {
+  const g = game(); g.run(); await g.advance(5);
+  pick(g, 'Vyper'); await g.advance(2);
+  g.press(g.rows()[0]);
+  assert.equal(g.el('SearchTextEntry').text, String(heroFile(idOf('Vyper')).builds[0].id));
+  assert.equal(g.activated.length, 2);
+  assert.match(g.activated[0], /PublicBuilds/);
+  assert.equal(g.activated[1], 'RefreshButton');
+});
+
+await test('the hero follows the build shown in the game, and a manual pick is not overridden', async () => {
+  const g = game(); g.run(); await g.advance(5);
+  g.idLabel.text = 'BuildID: ' + heroFile(idOf('Paradox')).builds[0].id;
+  await g.advance(3);
+  assert.equal(g.el('TBHeroName').text, 'Paradox');
+  pick(g, 'Vyper'); await g.advance(3);
+  assert.equal(g.el('TBHeroName').text, 'Vyper');
+});
+
+await test('player-written text cannot become tokens or markup', async () => {
+  const id = idOf('Vyper');
+  const evil = { id: 5, name: '#Citadel_x {s:y} <b>hi</b> 100% | “ü” 中文', author: '{d:z}', players: 1, matches: 1, wr: 0, updated: '2026-01-01' };
+  const g = game({ data: (n) => n === String(id) ? JSON.stringify({ builds: [evil, { ...evil, id: 'x' }] }) : read(`site/data/${n}.json`) });
+  g.run(); await g.advance(5); pick(g, 'Vyper'); await g.advance(3);
+  assert.equal(g.rows().length, 1);
+  const text = g.rowText(g.rows()[0]);
+  assert.doesNotMatch(text, /[{}<>]|#Citadel/);
+  assert.match(text, /100% \| “ü” 中文/);
+});
+
+await test('a missing hero file says so', async () => {
+  const g = game({ data: (n) => { if (n === 'index') return read('site/data/index.json'); throw new Error('gone'); } });
+  g.run(); await g.advance(5); pick(g, 'Vyper'); await g.advance(3);
+  assert.match(g.el('TBStatus').text, /Could not load builds \(data page error: HTTP 404\)/);
+});
+
+await test('offline gives up with a message instead of looping', async () => {
+  const g = game({ offline: true }); g.run(); await g.advance(120);
+  assert.match(g.el('TBStatus').text, /Could not load build data/);
+});
+
+await test('reopening the browser returns to the last hero', async () => {
+  const g = game(); g.run(); await g.advance(5); pick(g, 'Paradox'); await g.advance(3);
+  g.el('TBList').RemoveAndDeleteChildren(); g.el('TBHeroName').text = '';
+  g.el('TopBuilds').children = g.el('TopBuilds').children.filter((c) => c.id !== 'TBBridge');
+  g.run(); await g.advance(5);
+  assert.equal(g.el('TBHeroName').text, 'Paradox');
+  assert.ok(g.rows().length > 0);
+});
+
+console.log(`${passed} tests passed`);
