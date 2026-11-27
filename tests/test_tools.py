@@ -46,6 +46,7 @@ class FeedRules(unittest.TestCase):
     def test_cleans_player_text(self):
         self.assertEqual(make_feed.clean("a\n\tb\u202e c", 20), "a b c")
         self.assertEqual(len(make_feed.clean("x" * 100, 10)), 10)
+        self.assertEqual(make_feed.clean("\U0001d4daａ 中文", 20), "Ka 中文")
 
     def test_broken_run_keeps_old_data(self):
         files = {i: {"builds": []} for i in range(10)}

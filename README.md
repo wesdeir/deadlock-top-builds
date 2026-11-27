@@ -3,7 +3,8 @@
 A UI mod that adds a **Top Builds** panel to the in-game build browser: for every hero, the builds that the most
 high-rank players actually used recently. Click one and the game searches for it by BuildID.
 
-**Status: not yet tested in game.** The feed, the data page and the panel logic pass offline tests.
+**Status:** works in game (client 6880, 2026-11-27), checked with Vyper and Paradox. The panel follows the hero you
+are playing. The game only lists builds for that hero, so other heroes' builds can be browsed but not opened.
 
 ## How it works
 1. `feed/make_feed.py` ranks builds from the community [Deadlock API](https://deadlock-api.com) and writes
@@ -40,8 +41,15 @@ Needs the community **Reduced CSDK 13** compiler
 ```
 Omit `-Install` to only create `dist\top_builds_dir.vpk` (that file is what you upload to GameBanana).
 
-## First in-game test
-Open the shop, then Browse Builds, and check in this order:
+If Windows says running scripts is disabled, allow it for that one run:
+`powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -SiteUrl ...`
+
+## After a game update
+Updates reset `gameinfo.gi`, so mods stop loading until Deadlock Mod Manager's **Re-apply mods** is pressed. If the
+patch changed the build browser, rebuild and upload a new version.
+
+## In-game check
+Open the shop, then Build Browser, and check in this order:
 1. The panel appears on the left and the window still fits your screen.
 2. It stops saying "Connecting..." and shows the hero list or builds (loading the data page works).
 3. Picking Vyper or Paradox lists builds.

@@ -129,7 +129,16 @@ function game({ offline = false, data = (name) => read(`site/data/${name}.json`)
   const rows = () => el('TBList').children;
   const rowText = (r) => r.children.map((c) => c.text).join(' / ');
   const press = (p) => p.events.onactivate();
-  return { run, advance, el, rows, rowText, press, idLabel, activated, logs, context, top, requests: () => requests };
+  // what the game's own build list is showing
+  const listed = (...names) => {
+    el('HeroBuildList').RemoveAndDeleteChildren();
+    for (const name of names) {
+      const label = el('HeroBuildList').add(new Panel('Label'));
+      label.AddClass('BuildName');
+      label.text = name;
+    }
+  };
+  return { run, advance, el, rows, rowText, press, listed, idLabel, activated, logs, context, top, requests: () => requests };
 }
 
 const feedIndex = JSON.parse(read('site/data/index.json'));
@@ -173,6 +182,35 @@ await test('the hero follows the build shown in the game, and a manual pick is n
   assert.equal(g.el('TBHeroName').text, 'Paradox');
   pick(g, 'Vyper'); await g.advance(3);
   assert.equal(g.el('TBHeroName').text, 'Vyper');
+});
+
+await test('the default build in the game list names the hero, before it is even picked', async () => {
+  const g = game(); g.listed('some build', 'Default Vyper<br>Build'); g.run(); await g.advance(5);
+  assert.equal(g.el('TBHeroName').text, 'Vyper');
+  assert.ok(g.rows().length > 0);
+  g.listed('Default Mo & Krill Build'); await g.advance(3);
+  assert.equal(g.el('TBHeroName').text, 'Mo & Krill');
+});
+
+await test('a hero named by clearly more listed builds is detected, a tie is not', async () => {
+  const g = game(); g.run(); await g.advance(5);
+  g.listed('Vyper tempo', 'Paradox counter'); await g.advance(2);
+  assert.equal(g.el('TBHeroName').text, 'Choose hero');
+  g.listed('FaxFox Vyper', 'hybrid VYPER', 'vyper brick', 'anti Haze', 'Sevenfold'); await g.advance(2);
+  assert.equal(g.el('TBHeroName').text, 'Vyper');
+});
+
+await test("another hero's builds can be browsed but are not searched for", async () => {
+  const g = game(); g.listed('Default Vyper Build'); g.run(); await g.advance(5);
+  pick(g, 'Paradox'); await g.advance(3);
+  assert.match(g.el('TBStatus').text, /You are playing Vyper. Switch to Paradox/);
+  g.press(g.rows()[0]);
+  assert.equal(g.activated.length, 0);
+  assert.equal(g.el('SearchTextEntry').text, '');
+  assert.equal(g.el('TBHeroName').text, 'Paradox');
+  pick(g, 'Vyper'); await g.advance(3);
+  g.press(g.rows()[0]);
+  assert.equal(g.activated.at(-1), 'RefreshButton');
 });
 
 await test('player-written text cannot become tokens or markup', async () => {

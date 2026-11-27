@@ -57,7 +57,9 @@ def get(path, retries=4):
 
 def clean(text, limit):
     """Player-written text, made safe to show: no control or formatting characters, one line, bounded length."""
-    text = "".join(c if unicodedata.category(c)[0] != "C" else " " for c in str(text or ""))
+    # NFKC turns "fancy font" letters (𝓚, Ｋ) into ordinary ones, which the game's font can draw
+    text = unicodedata.normalize("NFKC", str(text or ""))
+    text = "".join(c if unicodedata.category(c)[0] != "C" else " " for c in text)
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 

@@ -18,8 +18,9 @@
   var requestNo = 0;
   var index = null;
   var heroes = {};                      // hero id -> loaded hero file
-  var currentHero = null;
-  var seenBuildId = null;
+  var currentHero = null;             // the hero whose builds the panel is showing
+  var gameHero = null;                // the hero the game's browser is showing, once we can tell
+  var loggedNames = '';
 
   function log(text) { $.Msg('[TopBuilds] ' + text); }
   function find(id) { return root.FindChildTraverse(id); }
@@ -143,7 +144,9 @@
     var list = find('TBList');
     list.RemoveAndDeleteChildren();
     var builds = Array.isArray(file.builds) ? file.builds : [];
-    status(builds.length ? '' : 'No popular recent builds for this hero yet.');
+    if (!builds.length) status('No popular recent builds for this hero yet.');
+    else if (otherHero()) status(otherHeroNote());
+    else status('');
     builds.forEach(function (b, i) {
       var id = Number(b.id);
       if (!(id > 0) || Math.floor(id) !== id) return;
@@ -180,14 +183,23 @@
 
   function activate(panel) { if (alive(panel)) $.DispatchEvent('Activated', panel, 'mouse'); }
 
+  // The game only lists builds for the hero being played, so searching for another hero's build finds nothing.
+  function otherHero() { return !!gameHero && !!currentHero && gameHero !== currentHero; }
+  function otherHeroNote() {
+    return 'You are playing ' + heroName(gameHero) + '. Switch to ' + heroName(currentHero) +
+      ' in game to open these builds.';
+  }
+
   function useBuild(id) {
+    if (otherHero()) return status(otherHeroNote());
     var search = find('SearchTextEntry');
     if (!alive(search)) return status('Search box not found. BuildID: ' + id);
     var tabs = root.FindChildrenWithClassTraverse('PublicBuilds');
     if (tabs.length) activate(tabs[0]);
     search.text = String(id);
     activate(find('RefreshButton'));
-    status('Searching for BuildID ' + id + '. If the list does not change, press the refresh icon.');
+    status('Found by BuildID ' + id + '. Click it in the list, then press Use Build.' +
+      (gameHero ? '' : ' If nothing appears, check you are playing ' + heroName(currentHero) + '.'));
   }
 
   // The browser's detail pane shows the BuildID of the highlighted build; if it is one we know, that names the hero.
@@ -199,14 +211,52 @@
     return match ? match[0] : null;
   }
 
+  // names of the builds in the game's own list
+  function listNames() {
+    var list = find('HeroBuildList');
+    if (!alive(list)) return [];
+    return list.FindChildrenWithClassTraverse('BuildName').map(function (l) {
+      return String(l.text).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    });
+  }
+
+  // Which hero is the game's browser showing? Best clue first:
+  //  1. its own "Default <hero> Build" entry
+  //  2. the BuildID in the detail pane, when it is one of ours
+  //  3. one hero being named by clearly more of the listed builds than any other
+  function detectHero() {
+    var names = listNames();
+    var key = names.slice(0, 6).join(' / ');
+    if (key !== loggedNames) { loggedNames = key; log('listed builds: ' + key); }
+    var i, j, match;
+    for (i = 0; i < names.length; i++) {
+      match = names[i].match(/^Default (.+) Build$/i);
+      for (j = 0; match && j < index.heroes.length; j++) {
+        if (index.heroes[j][1].toLowerCase() === match[1].toLowerCase()) return index.heroes[j][0];
+      }
+    }
+    var id = shownBuildId();
+    if (id && index.ids[id]) return index.ids[id];
+    var counts = index.heroes.map(function (h) {
+      var word = new RegExp('(^|[^a-z])' + h[1].toLowerCase().replace(/[^a-z ]/g, '.') + '([^a-z]|$)');
+      return { id: h[0], n: names.filter(function (n) { return word.test(n.toLowerCase()); }).length };
+    }).sort(function (a, b) { return b.n - a.n; });
+    return counts.length && counts[0].n >= 2 && counts[0].n > 2 * (counts[1] ? counts[1].n : 0) ? counts[0].id : null;
+  }
+
+  // Follow the game when its hero changes; between changes, a hero picked by hand stays.
+  function follow() {
+    var hero = detectHero();
+    if (!hero || hero === gameHero) return false;
+    gameHero = hero;
+    log('game hero: ' + heroName(hero));
+    showHero(hero);
+    return true;
+  }
+
   function watch() {
     if (!alive(root)) return;
-    var id = shownBuildId();
-    if (index && id && id !== seenBuildId) {
-      seenBuildId = id;
-      var hero = index.ids[id];
-      if (hero && hero !== currentHero) showHero(hero);
-    }
+    if (index) follow();
     $.Schedule(WATCH_S, watch);
   }
 
@@ -233,7 +283,8 @@
       index = data;
       drawHeroGrid();
       footer();
-      var hero = currentHero || index.ids[shownBuildId()] || remembered();
+      if (follow()) return;
+      var hero = currentHero || remembered();
       if (hero) return showHero(hero);
       status('Choose your hero.');
       picking(true);
