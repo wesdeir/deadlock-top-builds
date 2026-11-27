@@ -213,6 +213,36 @@ await test("another hero's builds can be browsed but are not searched for", asyn
   assert.equal(g.activated.at(-1), 'RefreshButton');
 });
 
+await test('website builds are hidden until asked for, and the choice is kept', async () => {
+  const id = idOf('Vyper');
+  const entry = (n, players, extra = {}) => ({ id: n, name: 'build ' + n, author: 'a', players, matches: players, wr: 50, updated: '2026-01-01', ...extra });
+  const file = JSON.stringify({ builds: [entry(1, 30), entry(2, 10)], website: [entry(3, 20, { site: 'bots.gg' })] });
+  const g = game({ data: (n) => n === String(id) ? file : read(`site/data/${n}.json`) });
+  g.run(); await g.advance(5); pick(g, 'Vyper'); await g.advance(3);
+  const names = () => g.rows().map((r) => r.children[0].text);
+  const hidden = () => g.el('TBWebsite').BHasClass('tbNone');
+  assert.deepEqual(names(), ['1. build 1', '2. build 2']);
+  assert.ok(!hidden());
+  assert.equal(g.el('TBWebsiteLabel').text, 'Show website builds (1)');
+  g.press(g.el('TBWebsite'));
+  assert.deepEqual(names(), ['1. build 1', '2. build 3', '3. build 2']);
+  assert.match(g.rowText(g.rows()[1]), /Website build: bots\.gg/);
+  assert.equal(g.el('TBWebsiteLabel').text, 'Hide website builds (1)');
+  g.el('TopBuilds').children = g.el('TopBuilds').children.filter((c) => c.id !== 'TBBridge');
+  g.run(); await g.advance(5);
+  assert.equal(g.rows().length, 3);
+  g.press(g.el('TBWebsite'));
+  assert.equal(g.rows().length, 2);
+});
+
+await test('the website button is not shown when there is nothing to show, including with older data', async () => {
+  const id = idOf('Vyper');
+  const g = game({ data: (n) => n === String(id) ? JSON.stringify({ builds: [] }) : read(`site/data/${n}.json`) });
+  g.run(); await g.advance(5); pick(g, 'Vyper'); await g.advance(3);
+  assert.ok(g.el('TBWebsite').BHasClass('tbNone'));
+  assert.match(g.el('TBStatus').text, /No popular recent builds/);
+});
+
 await test('player-written text cannot become tokens or markup', async () => {
   const id = idOf('Vyper');
   const evil = { id: 5, name: '#Citadel_x {s:y} <b>hi</b> 100% | “ü” 中文', author: '{d:z}', players: 1, matches: 1, wr: 0, updated: '2026-01-01' };

@@ -21,6 +21,12 @@ Players only install the mod. A new upload is needed only when the mod itself ch
 - Tags: **Leaderboard** (the author's Steam name matches exactly one account on that hero's leaderboard) and
   **Trusted author** (listed in `feed/trusted_authors.json`).
 - Win rate is shown but not used for ordering: small samples swing a lot.
+- **Website builds** (published in bulk by a stats or build site) are hidden unless the player presses **Show website
+  builds**, and never take a player-made build's place. A build counts if its author account is listed in
+  `feed/website_builds.json` or its name contains a listed site. An unlisted account naming the same website on five or
+  more heroes is caught too. Mentioning a site in a description does not count. To list a new publisher or fix a
+  mistake, edit that file; it takes effect on the next data run, with no new mod upload. The game's own public list is
+  not changed.
 
 ## Publishing the data (once)
 1. Push this folder to a new public GitHub repository, `deadlock-top-builds`.

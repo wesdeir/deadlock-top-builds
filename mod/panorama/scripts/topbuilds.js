@@ -21,6 +21,7 @@
   var currentHero = null;             // the hero whose builds the panel is showing
   var gameHero = null;                // the hero the game's browser is showing, once we can tell
   var loggedNames = '';
+  var showWebsite = false;            // the player's choice, kept between openings
 
   function log(text) { $.Msg('[TopBuilds] ' + text); }
   function find(id) { return root.FindChildTraverse(id); }
@@ -140,12 +141,31 @@
     });
   }
 
+  // Builds published in bulk by websites are listed separately in the data and hidden unless asked for.
+  function websiteButton(count) {
+    find('TBWebsite').SetHasClass('tbNone', !count);
+    find('TBWebsiteLabel').text = (showWebsite ? 'Hide' : 'Show') + ' website builds (' + count + ')';
+  }
+
+  function toggleWebsite() {
+    showWebsite = !showWebsite;
+    topPanel().SetAttributeInt('topbuilds_website', showWebsite ? 1 : 0);
+    if (heroes[currentHero]) drawBuilds(heroes[currentHero]);
+  }
+
   function drawBuilds(file) {
     var list = find('TBList');
     list.RemoveAndDeleteChildren();
-    var builds = Array.isArray(file.builds) ? file.builds : [];
-    if (!builds.length) status('No popular recent builds for this hero yet.');
-    else if (otherHero()) status(otherHeroNote());
+    var own = Array.isArray(file.builds) ? file.builds : [];
+    var website = Array.isArray(file.website) ? file.website : [];
+    websiteButton(website.length);
+    var builds = !showWebsite ? own : own.concat(website).sort(function (a, b) {
+      return b.players - a.players || b.matches - a.matches;
+    });
+    if (!builds.length) {
+      status(website.length ? 'No popular player-made builds for this hero yet.'
+        : 'No popular recent builds for this hero yet.');
+    } else if (otherHero()) status(otherHeroNote());
     else status('');
     builds.forEach(function (b, i) {
       var id = Number(b.id);
@@ -154,6 +174,7 @@
       label(row, 'tbName', (i + 1) + '. ' + safe(b.name));
       if (b.author) label(row, 'tbAuthor', 'by ' + safe(b.author));
       var tags = [];
+      if (b.site) tags.push('Website build: ' + safe(b.site));
       if (b.trusted) tags.push('Trusted author');
       if (b.leaderboard) tags.push('Leaderboard ' + safe(b.leaderboard));
       if (b.tier === 'wide') tags.push('Emissary+ data');
@@ -170,6 +191,7 @@
     find('TBHeroName').text = heroName(id);
     if (heroes[id]) return drawBuilds(heroes[id]);
     find('TBList').RemoveAndDeleteChildren();
+    websiteButton(0);
     status('Loading builds...');
     request(String(id), function (error, file) {
       if (!error) heroes[id] = file;
@@ -298,6 +320,9 @@
       if (index) picking(!find('TopBuilds').BHasClass('tbPicking'));
     });
     find('TBReload').SetPanelEvent('onactivate', reload);
+    find('TBWebsite').SetPanelEvent('onactivate', toggleWebsite);
+    showWebsite = topPanel().GetAttributeInt('topbuilds_website', 0) === 1;
+    websiteButton(0);
     reload();
     watch();
   }

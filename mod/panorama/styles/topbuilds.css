@@ -62,6 +62,31 @@
 	visibility: collapse;
 }
 
+#TBWebsite
+{
+	width: 100%;
+	padding: 4px 8px;
+	margin-bottom: 6px;
+	background-color: #2a2621;
+}
+
+#TBWebsite:hover
+{
+	background-color: #3d372e;
+}
+
+#TBWebsiteLabel
+{
+	font-size: 14px;
+	color: #c9bfae;
+	horizontal-align: center;
+}
+
+#TBWebsite.tbNone, #TopBuilds.tbPicking #TBWebsite
+{
+	visibility: collapse;
+}
+
 #TBHeroGrid
 {
 	width: 100%;

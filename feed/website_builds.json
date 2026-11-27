@@ -1,0 +1,10 @@
+{
+  "_help": "Websites that publish builds in bulk. Their builds are listed separately and hidden in the panel unless the player asks. 'domains' are matched in build names; 'accounts' (SteamID3 -> site) catch every build from a publisher's account.",
+  "domains": ["tracklock.gg", "deadlocked.gg", "lockbuilds.com", "deadlocklabs.gg"],
+  "accounts": {
+    "1822792925": "tracklock.gg",
+    "489411562": "lockbuilds.com",
+    "1559826943": "deadlocked.gg",
+    "1485809639": "deadlocklabs.gg"
+  }
+}

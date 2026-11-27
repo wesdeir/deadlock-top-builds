@@ -30,6 +30,9 @@ PANEL = """<Panel id="TopBuilds">
 					</Button>
 				</Panel>
 				<Label id="TBStatus" text="Connecting..." />
+				<Button id="TBWebsite" class="tbNone">
+					<Label id="TBWebsiteLabel" text="Show website builds" hittest="false" />
+				</Button>
 				<Panel id="TBHeroGrid" />
 				<Panel id="TBList" />
 				<Label id="TBFooter" text="" />

@@ -8,6 +8,7 @@ Python 3 standard library only. If a run looks broken (API down, mostly empty re
 import argparse
 import datetime as dt
 import json
+import re
 import sys
 import time
 import unicodedata
@@ -25,6 +26,11 @@ WIDE_BADGE = 70          # Emissary and above, only for heroes with too few high
 MIN_PLAYERS = 10         # different players needed before a build counts as popular
 WIDE_BELOW = 5           # widen the rank range when a hero has fewer builds than this
 MAX_PER_HERO = 20
+MAX_WEBSITE_PER_HERO = 10
+SITE_HERO_SPREAD = 5     # one account naming the same website on this many heroes is a bulk publisher
+DOMAIN = re.compile(r"(?<![\w.-])((?:[a-z0-9-]+\.)+(?:gg|com|net|io|app|org))(?![\w-])", re.I)
+SOCIAL_SITES = {"youtube.com", "discord.gg", "discord.com", "twitter.com", "x.com", "twitch.com", "tiktok.com",
+                "kick.com", "instagram.com", "patreon.com", "steamcommunity.com", "github.com"}
 MAX_AGE_DAYS = 45        # builds not updated for longer than this are probably behind the current patch
 REGIONS = ("NAmerica", "Europe", "Asia", "SAmerica", "Oceania")
 MIN_HERO_COVERAGE = 0.7  # share of heroes that must have builds, otherwise the run is treated as broken
@@ -89,11 +95,37 @@ class Builds:
         return self.seen[build_id]
 
 
-def pick(hero_id, rows, builds, oldest, have=()):
-    """The usable builds among usage rows: real, for this hero and recently updated."""
+def domains(text):
+    """Websites named in a piece of text, ignoring streaming and social links."""
+    found = {d.lower() for d in DOMAIN.findall(str(text or ""))}
+    return {d[4:] if d.startswith("www.") else d for d in found} - SOCIAL_SITES
+
+
+def load_sites(path=None):
+    """The listed build websites: (domains, {account id: domain})."""
+    data = json.loads((path or HERE / "website_builds.json").read_text(encoding="utf-8"))
+    return set(data.get("domains", [])), {int(k): v for k, v in data.get("accounts", {}).items()}
+
+
+def website_of(record, sites):
+    """The listed website that published a build, or None. A mention in the description alone does not count:
+    players often credit a stats site they used."""
+    listed, accounts = sites
+    if record.get("author_account_id") in accounts:
+        return accounts[record["author_account_id"]]
+    return next(iter(sorted(domains(record.get("name")) & listed)), None)
+
+
+def pick(hero_id, rows, builds, oldest, sites, chosen=()):
+    """The usable builds among usage rows (real, for this hero, recently updated) that are not already chosen.
+    Website builds have their own limit, so they never take a player-made build's place."""
     out = []
+    have = {b["id"] for b in chosen}
+    room = {False: MAX_PER_HERO, True: MAX_WEBSITE_PER_HERO}
+    for b in chosen:
+        room[bool(b["site"])] -= 1
     for r in rows:
-        if len(have) + len(out) >= MAX_PER_HERO:
+        if room[False] <= 0:
             break
         bid = r["hero_build_id"]
         if bid in have:
@@ -101,6 +133,10 @@ def pick(hero_id, rows, builds, oldest, have=()):
         b = builds.record(bid)
         if not b or b.get("hero_id") != hero_id or b.get("last_updated_timestamp", 0) < oldest:
             continue
+        site = website_of(b, sites)
+        if room[bool(site)] <= 0:
+            continue
+        room[bool(site)] -= 1
         out.append({
             "id": bid,
             "name": clean(b.get("name"), 60) or f"Build {bid}",
@@ -109,8 +145,24 @@ def pick(hero_id, rows, builds, oldest, have=()):
             "matches": r["matches"],
             "wr": round(100 * r["wins"] / r["matches"], 1) if r["matches"] else None,
             "updated": dt.datetime.fromtimestamp(b["last_updated_timestamp"], dt.timezone.utc).date().isoformat(),
+            "site": site,
+            "name_sites": sorted(domains(b.get("name"))),
         })
     return out
+
+
+def flag_new_websites(files):
+    """Catch unlisted bulk publishers: one account putting the same website in build names for many heroes."""
+    spread = {}
+    for hid, f in files.items():
+        for b in f["builds"]:
+            for d in b["name_sites"]:
+                spread.setdefault((b["author_id"], d), set()).add(hid)
+    publishers = {a: d for (a, d), heroes in spread.items() if len(heroes) >= SITE_HERO_SPREAD}
+    for f in files.values():
+        for b in f["builds"]:
+            b["site"] = b["site"] or publishers.get(b["author_id"])
+    return publishers
 
 
 def leaderboard_authors(hero_id):
@@ -154,16 +206,17 @@ def build_feed(now=None):
     trusted = {int(k) for k in json.loads(trusted_path.read_text(encoding="utf-8")).get("authors", {})}
 
     high, wide, builds = usage(HIGH_BADGE, since), None, Builds()
+    sites = load_sites()
     files = {}
     for n, hero in enumerate(heroes, 1):
         hid = hero["id"]
-        chosen = pick(hid, high.get(hid, []), builds, oldest)
+        chosen = pick(hid, high.get(hid, []), builds, oldest, sites)
         for b in chosen:
             b["tier"] = "high"
-        if len(chosen) < WIDE_BELOW:
+        if sum(not b["site"] for b in chosen) < WIDE_BELOW:
             if wide is None:
                 wide = usage(WIDE_BADGE, since)
-            extra = pick(hid, wide.get(hid, []), builds, oldest, have={b["id"] for b in chosen})
+            extra = pick(hid, wide.get(hid, []), builds, oldest, sites, chosen)
             for b in extra:
                 b["tier"] = "wide"
             chosen += extra
@@ -172,19 +225,27 @@ def build_feed(now=None):
             b["leaderboard"] = lb.get(b["author_id"])
             b["trusted"] = b["author_id"] in trusted
         files[hid] = {"v": 1, "hero": hid, "name": hero["name"], "builds": chosen}
-        print(f"[{n}/{len(heroes)}] {hero['name']}: {len(chosen)} builds")
+        print(f"[{n}/{len(heroes)}] {hero['name']}: {sum(not b['site'] for b in chosen)} builds, "
+              f"{sum(bool(b['site']) for b in chosen)} from websites")
 
+    for account, domain in flag_new_websites(files).items():
+        if account not in sites[1]:
+            print(f"publisher: account {account} treated as website builds ({domain})")
     names = author_names({b["author_id"] for f in files.values() for b in f["builds"] if b["author_id"]})
     stamp = dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     for f in files.values():
         f["updated"] = stamp
         for b in f["builds"]:
             b["author"] = names.get(b.pop("author_id"), "")
+            del b["name_sites"]
+        # a separate list: older versions of the mod only read "builds", so they leave these out
+        f["website"] = [b for b in f["builds"] if b["site"]]
+        f["builds"] = [b for b in f["builds"] if not b["site"]]
     index = {
         "v": 1, "updated": stamp, "days": DAYS,
         "heroes": [[h["id"], h["name"], len(files[h["id"]]["builds"])] for h in heroes],
         # build id -> hero id, so the mod can tell which hero the game's build browser is showing
-        "ids": {str(b["id"]): hid for hid, f in files.items() for b in f["builds"]},
+        "ids": {str(b["id"]): hid for hid, f in files.items() for b in f["builds"] + f["website"]},
     }
     return index, files
 
