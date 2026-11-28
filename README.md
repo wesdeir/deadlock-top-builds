@@ -3,8 +3,8 @@
 A UI mod that adds a **Top Builds** panel to the in-game build browser: for every hero, the builds that the most
 high-rank players actually used recently. Click one and the game searches for it by BuildID.
 
-**Status:** works in game (client 6880, 2026-11-27), checked with Vyper and Paradox. The panel follows the hero you
-are playing. The game only lists builds for that hero, so other heroes' builds can be browsed but not opened.
+**Status:** version 1.2 works in game (client 6880, 2026-11-27), checked with Vyper, Paradox and Vindicta lists.
+The panel follows the hero you are playing. The game only lists builds for that hero, so other heroes' builds can be browsed but not opened.
 
 ## How it works
 1. `feed/make_feed.py` ranks builds from the community [Deadlock API](https://deadlock-api.com) and writes

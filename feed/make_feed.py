@@ -73,6 +73,7 @@ def clean(text, limit):
     # NFKC turns "fancy font" letters (𝓚, Ｋ) into ordinary ones, which the game's font can draw
     text = unicodedata.normalize("NFKC", str(text or ""))
     text = "".join(c if unicodedata.category(c)[0] != "C" else " " for c in text)
+    text = "".join(c for c in text if not 0x1F000 <= ord(c) < 0x20000)  # emoji: the game's font leaves them blank
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
@@ -384,7 +385,9 @@ def build_feed(now=None):
         f["updated"] = stamp
         for b in f["builds"]:
             author = b.pop("author_id")
-            b["author"], b["author_rank"] = names.get(author, ""), ranks.get(author)
+            # a name made only of symbols the game can't draw is still an author
+            b["author"] = names.get(author) or ("unnamed player" if author in names else "")
+            b["author_rank"] = ranks.get(author)
             del b["name_sites"]
         # a separate list: older versions of the mod only read "builds", so they leave these out
         f["website"] = [b for b in f["builds"] if b["site"]]
