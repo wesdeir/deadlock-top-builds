@@ -85,15 +85,58 @@ class FeedRules(unittest.TestCase):
             return {"entries": []} if "leaderboard" in path else []
 
         real, make_feed.get = make_feed.get, fake
+        real_layout, make_feed.current_layout_id = make_feed.current_layout_id, lambda: "abc"
         try:
             index, files = make_feed.build_feed(NOW)
         finally:
-            make_feed.get = real
+            make_feed.get, make_feed.current_layout_id = real, real_layout
+        first = files[58]["builds"][0]
+        self.assertEqual((index["layout"], index["patch"], first["verdict"], first["pre_patch"]), ("abc", None, None, False))
+        self.assertEqual((first["style"], first["around"], first["removed"], first["copy_of"], first["author_rank"]),
+                         (None, [], 0, None, None))
+        for working in ("wins", "updated_ts", "item_ids", "core_ids", "tags", "origin_id", "author_id"):
+            self.assertNotIn(working, first)
         self.assertEqual([b["id"] for b in files[58]["website"]], [1])
         self.assertEqual([b["id"] for b in files[58]["builds"]], [2, 3, 4, 5, 6, 7])
         self.assertEqual(index["heroes"], [[58, "Vyper", 6]])
         self.assertIn("1", index["ids"])
         self.assertNotIn("name_sites", files[58]["builds"][0])
+
+    def test_judges_win_rates_only_when_the_difference_is_clear(self):
+        self.assertEqual(make_feed.judge(700, 1000, 5700, 11000), ("above", 50.0))
+        self.assertEqual(make_feed.judge(400, 1000, 5400, 11000)[0], "below")
+        self.assertEqual(make_feed.judge(57, 100, 5057, 10100), ("close", 50.0))
+        self.assertEqual(make_feed.judge(90, 99, 5000, 10000), (None, None))
+        self.assertEqual(make_feed.judge(500, 1000, 500, 1000), (None, None))
+
+    def test_playstyle_prefers_the_authors_tag_then_item_spending(self):
+        def item(slot, cost):
+            return {"type": "upgrade", "item_slot_type": slot, "cost": cost}
+        items = {1: item("weapon", 3000), 2: item("spirit", 3000), 3: item("spirit", 6400), 4: item("vitality", 9000)}
+        self.assertEqual(make_feed.playstyle([1, 4], [], items), "gun")
+        self.assertEqual(make_feed.playstyle([1, 3], [], items), "spirit")
+        self.assertEqual(make_feed.playstyle([1, 2], [], items), "hybrid")
+        self.assertEqual(make_feed.playstyle([3], [make_feed.TAG_WEAPON], items), "gun")
+        self.assertEqual(make_feed.playstyle([1], [make_feed.TAG_WEAPON, make_feed.TAG_SPIRIT], items), "gun")
+        self.assertIsNone(make_feed.playstyle([4], [], items))
+
+    def test_names_key_pieces_and_removed_items(self):
+        items = {1: {"type": "upgrade", "name": "Split Shot", "shopable": True},
+                 2: {"type": "upgrade", "name": "Gone", "disabled": True},
+                 3: {"type": "ability", "name": "Kinetic Carbine"}}
+        self.assertEqual(make_feed.built_around([999, 2, 1, 1, 3], items), ["Split Shot", "Kinetic Carbine"])
+        self.assertTrue(make_feed.is_removed(items[2]))
+        self.assertFalse(make_feed.is_removed(items[1]) or make_feed.is_removed(items[3]) or make_feed.is_removed(None))
+
+    def test_spots_win_rate_claims_in_titles(self):
+        for title in ("XERA 99% WINRATE", "[ETERNUS 60% WR]", "WR: 65%", "70% wr carry", "1000 matches 65% WIN"):
+            self.assertTrue(make_feed.WR_CLAIM.search(title), title)
+        for title in ("100% fun", "Rank 1 Vyper", "wrvth 3 skill", "11 / 20"):
+            self.assertFalse(make_feed.WR_CLAIM.search(title), title)
+
+    def test_both_sides_fingerprint_the_layout_the_same_way(self):
+        text = "\ufeff<root>\r\n\t<a />\r\n</root>\r\n"
+        self.assertEqual(make_feed.layout_id(text), make_layout.layout_id("<root>\n\t<a />\n</root>"))
 
     def test_cleans_player_text(self):
         self.assertEqual(make_feed.clean("a\n\tb\u202e c", 20), "a b c")

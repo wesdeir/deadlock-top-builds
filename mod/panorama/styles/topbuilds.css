@@ -87,6 +87,43 @@
 	visibility: collapse;
 }
 
+#TBFilters
+{
+	width: 100%;
+	flow-children: right;
+	margin-bottom: 6px;
+}
+
+#TBFilters.tbNone, #TopBuilds.tbPicking #TBFilters
+{
+	visibility: collapse;
+}
+
+.tbFilter
+{
+	width: fill-parent-flow(1.0);
+	padding: 4px 2px;
+	margin-right: 2px;
+	background-color: #221f1b;
+}
+
+.tbFilter:hover
+{
+	background-color: #3d372e;
+}
+
+.tbFilter.tbChosen
+{
+	background-color: #5a4a26;
+}
+
+.tbFilterName
+{
+	font-size: 14px;
+	color: #f1e9dc;
+	horizontal-align: center;
+}
+
 #TBHeroGrid
 {
 	width: 100%;
@@ -161,8 +198,35 @@
 	color: #e8c274;
 }
 
+.tbAbout, .tbGood, .tbBad, .tbWarn
+{
+	width: 100%;
+	font-size: 13px;
+}
+
+.tbAbout
+{
+	color: #b9c6d6;
+}
+
+.tbGood
+{
+	color: #8fd18a;
+}
+
+.tbBad
+{
+	color: #e0847a;
+}
+
+.tbWarn
+{
+	color: #e0a85a;
+}
+
 .tbStats
 {
+	width: 100%;
 	font-size: 13px;
 	color: #968d7f;
 }

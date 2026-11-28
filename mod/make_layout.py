@@ -6,6 +6,7 @@
 Nothing of Valve's is kept in the repo: the output is generated (and git-ignored).
 """
 import argparse
+import hashlib
 import re
 import sys
 import urllib.request
@@ -16,6 +17,7 @@ NAME = "citadel_ui_build_selector.xml"
 URL = ("https://raw.githubusercontent.com/SteamTracking/GameTracking-Deadlock/HEAD/"
        f"game/citadel/pak01_dir/panorama/layout/{NAME}")
 OUT = Path(__file__).parent / "panorama" / "layout" / NAME
+ID_FILE = Path(__file__).parent / "layout_id.txt"
 
 STYLE = '<include src="s2r://panorama/styles/topbuilds.vcss" />'
 SCRIPTS = '<scripts>\n\t\t<include src="s2r://panorama/scripts/topbuilds.vjs" />\n\t</scripts>'
@@ -33,12 +35,18 @@ PANEL = """<Panel id="TopBuilds">
 				<Button id="TBWebsite" class="tbNone">
 					<Label id="TBWebsiteLabel" text="Show website builds" hittest="false" />
 				</Button>
+				<Panel id="TBFilters" class="tbNone" />
 				<Panel id="TBHeroGrid" />
 				<Panel id="TBList" />
 				<Label id="TBFooter" text="" />
 			</Panel>"""
 # ids the script relies on in the game's own part of the layout
 REQUIRED_IDS = ("SearchTextEntry", "RefreshButton", "BuildDetails", "HeroBuildList")
+
+
+def layout_id(text: str) -> str:
+    """Short fingerprint of the game's original layout (feed/make_feed.py computes the same one)."""
+    return hashlib.sha256(text.lstrip("﻿").replace("\r\n", "\n").strip().encode("utf-8")).hexdigest()[:12]
 
 
 def inject(source: str) -> str:
@@ -74,4 +82,5 @@ if __name__ == "__main__":
         sys.exit(f"make_layout: {e}")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(result, encoding="utf-8", newline="\n")
+    ID_FILE.write_text(layout_id(text), encoding="ascii")
     print("wrote", OUT)

@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const SITE = 'https://example.test/top-builds/';
-const modSource = read('mod/panorama/scripts/topbuilds.js').replace('__SITE_URL__', SITE);
+const modSource = read('mod/panorama/scripts/topbuilds.js').replace('__SITE_URL__', SITE)
+  .replace('__LAYOUT_ID__', 'aaaaaaaaaaaa');
 const pageSource = read('site/index.html').match(/<script>([\s\S]*?)<\/script>/)[1];
 const layout = read('mod/panorama/layout/citadel_ui_build_selector.xml');
 
@@ -63,6 +64,7 @@ function game({ offline = false, data = (name) => read(`site/data/${name}.json`)
   let bridge = null;
   let page = null;
   let requests = 0;
+  const stored = new Map();            // the data page's browser storage
 
   // the browser panel: loads the data page, and a new fragment on the same address fires hashchange
   function browse(url) {
@@ -78,6 +80,7 @@ function game({ offline = false, data = (name) => read(`site/data/${name}.json`)
       const sandbox = {
         location,
         window: { addEventListener: (n, fn) => { listeners[n] = fn; } },
+        localStorage: { setItem: (k, v) => stored.set(k, v), getItem: (k) => stored.get(k) ?? null },
         document: {
           get title() { return title; },
           set title(v) {
@@ -138,7 +141,13 @@ function game({ offline = false, data = (name) => read(`site/data/${name}.json`)
       label.text = name;
     }
   };
-  return { run, advance, el, rows, rowText, press, listed, idLabel, activated, logs, context, top, requests: () => requests };
+  const setData = (fn) => { data = fn; };
+  // close and open the build browser again: a new script run, with the game's panels still there
+  const reopen = async () => {
+    el('TopBuilds').children = el('TopBuilds').children.filter((c) => c.id !== 'TBBridge');
+    run(); await advance(5);
+  };
+  return { setData, reopen, stored, run, advance, el, rows, rowText, press, listed, idLabel, activated, logs, context, top, requests: () => requests };
 }
 
 const feedIndex = JSON.parse(read('site/data/index.json'));
@@ -274,4 +283,75 @@ await test('reopening the browser returns to the last hero', async () => {
   assert.ok(g.rows().length > 0);
 });
 
+const file = (id, builds, website) => (n) =>
+  n === String(id) ? JSON.stringify(website ? { builds, website } : { builds }) : read(`site/data/${n}.json`);
+const sample = (id, extra = {}) => ({ id, name: 'build ' + id, author: 'a', players: 100 - id, matches: 200, wr: 56.3,
+  updated: '2026-01-01', ...extra });
+const withIndex = (changes, rest = (n) => read(`site/data/${n}.json`)) => (n) =>
+  n === 'index' ? JSON.stringify({ ...JSON.parse(read('site/data/index.json')), ...changes }) : rest(n);
+
+await test('win rate shows as a verdict, with warnings, creator rank and where it was copied from', async () => {
+  const builds = [
+    sample(1, { verdict: 'above', average: 50.1, author_rank: 'Eternus 3', style: 'spirit', around: ['Split Shot'] }),
+    sample(2, { verdict: 'below', average: 60, pre_patch: true, removed: 2, claims_wr: true, copy_of: 'Original <b>' }),
+    sample(3, { verdict: 'close', average: 56 }),
+    sample(4, { verdict: null, average: null, matches: 12, removed: 0, pre_patch: false }),
+  ];
+  const g = game({ data: withIndex({ patch: '2026-11-26' }, file(idOf('Vyper'), builds)) });
+  g.run(); await g.advance(8); pick(g, 'Vyper'); await g.advance(3);
+  const [a, b, c, d] = g.rows().map(g.rowText);
+  assert.match(a, /by a {2}\| {2}Eternus 3 \/ Spirit {2}\| {2}Built around Split Shot \/ Win rate above average: 56\.3% \(other builds 50\.1%\)/);
+  assert.match(b, /Win rate below average/);
+  assert.match(b, /Not updated since the 11-26 patch {2}\| {2}Uses 2 removed items {2}\| {2}Title claims a win rate/);
+  assert.match(b, /Copied from Original b/);
+  assert.match(c, /too close to tell/);
+  assert.doesNotMatch(c, /56\.3%/);
+  assert.match(d, /too few matches to judge/);
+  assert.doesNotMatch(d, /patch|removed|% win/);
+  assert.match(g.el('TBFooter').text, /Latest game patch: 2026-11-26/);
+});
+
+await test('data from before this version still reads the old way', async () => {
+  const g = game({ data: file(idOf('Vyper'), [sample(1)]) }); g.run(); await g.advance(5); pick(g, 'Vyper'); await g.advance(3);
+  assert.match(g.rowText(g.rows()[0]), /56\.3% win/);
+  assert.doesNotMatch(g.rowText(g.rows()[0]), /Win rate|patch/);
+  assert.ok(g.el('TBFilters').BHasClass('tbNone'));
+});
+
+await test('playstyle filters narrow the list, include website builds when shown, and are remembered', async () => {
+  const builds = [sample(1, { style: 'gun' }), sample(2, { style: 'spirit' }), sample(3, { style: null })];
+  const g = game({ data: file(idOf('Vyper'), builds, [sample(4, { style: 'spirit', site: 'bots.gg' })]) });
+  g.run(); await g.advance(5); pick(g, 'Vyper'); await g.advance(3);
+  const buttons = () => g.el('TBFilters').children;
+  const names = () => g.rows().map((r) => r.children[0].text);
+  assert.deepEqual(buttons().map((x) => x.children[0].text), ['All 3', 'Gun 1', 'Spirit 1', 'Hybrid 0']);
+  g.press(buttons()[2]);
+  assert.deepEqual(names(), ['1. build 2']);
+  assert.ok(buttons()[2].BHasClass('tbChosen'));
+  g.press(g.el('TBWebsite'));
+  assert.deepEqual(names(), ['1. build 2', '2. build 4']);
+  g.press(buttons()[3]);
+  assert.equal(g.rows().length, 0);
+  assert.match(g.el('TBStatus').text, /No popular hybrid builds/);
+  await g.reopen();
+  assert.ok(buttons()[3].BHasClass('tbChosen'));
+});
+
+await test('a changed game layout is announced', async () => {
+  for (const [layout, warned] of [['aaaaaaaaaaaa', false], ['bbbbbbbbbbbb', true], [null, false]]) {
+    const g = game({ data: withIndex({ layout }) }); g.run(); await g.advance(8);
+    assert.equal(/Look for a newer Top Builds/.test(g.el('TBFooter').text), warned, String(layout));
+  }
+});
+
+await test('the last good copy is used when a later download fails', async () => {
+  const g = game(); g.run(); await g.advance(8); pick(g, 'Vyper'); await g.advance(3);
+  const before = g.rows().length;
+  g.setData(() => { throw new Error('down'); });
+  g.press(g.el('TBReload')); await g.advance(20);
+  assert.equal(g.rows().length, before);
+  assert.match(g.el('TBFooter').text, /Updated \d{4}/);
+});
+
 console.log(`${passed} tests passed`);
+

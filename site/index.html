@@ -14,8 +14,18 @@
 //            title "TB|q|0|0|0|message"        (failed)
 (function () {
   'use strict';
-  var CHUNK = 1500;                       // Chromium cuts titles at 4096 characters
+  var CHUNK = 3000;                       // Chromium cuts titles at 4096 characters
   var files = Object.create(null);
+
+  // The last good copy of each file is kept in the browser, in case a later download fails.
+  // Each file carries its own update time, which the mod shows, so an old copy is not passed off as new.
+  function keep(name, text) {
+    try { localStorage.setItem('tb:' + name, text); } catch (e) { /* storage full or unavailable */ }
+    return text;
+  }
+  function kept(name) {
+    try { return localStorage.getItem('tb:' + name); } catch (e) { return null; }
+  }
 
   function load(name) {
     if (!files[name]) {
@@ -24,8 +34,16 @@
           if (!r.ok) throw new Error('HTTP ' + r.status);
           return r.text();
         })
-        .then(encodeURIComponent)
-        .catch(function (e) { delete files[name]; throw e; });
+        .then(function (text) {
+          JSON.parse(text);                 // never keep a broken file
+          return encodeURIComponent(keep(name, text));
+        })
+        .catch(function (e) {
+          delete files[name];
+          var old = kept(name);
+          if (old !== null) return encodeURIComponent(old);
+          throw e;
+        });
     }
     return files[name];
   }

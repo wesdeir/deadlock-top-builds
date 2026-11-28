@@ -34,7 +34,8 @@ Copy-Item (Join-Path $Root "mod\panorama") $content -Recurse
 
 $script = Join-Path $content "panorama\scripts\topbuilds.js"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$code = [System.IO.File]::ReadAllText($script, $utf8).Replace("__SITE_URL__", $SiteUrl)
+$layoutId = (Get-Content (Join-Path $Root "mod\layout_id.txt") -Raw).Trim()
+$code = [System.IO.File]::ReadAllText($script, $utf8).Replace("__SITE_URL__", $SiteUrl).Replace("__LAYOUT_ID__", $layoutId)
 [System.IO.File]::WriteAllText($script, $code, $utf8)
 
 foreach ($file in Get-ChildItem (Join-Path $content "panorama") -Recurse -File) {

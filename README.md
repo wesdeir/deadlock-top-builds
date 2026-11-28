@@ -9,8 +9,11 @@ are playing. The game only lists builds for that hero, so other heroes' builds c
 ## How it works
 1. `feed/make_feed.py` ranks builds from the community [Deadlock API](https://deadlock-api.com) and writes
    `site/data/`.
-2. GitHub Actions runs it every 6 hours and publishes `site/` to GitHub Pages.
-3. The mod loads `site/index.html` in a hidden browser panel and reads the data through the page title.
+2. GitHub Actions runs it every 6 hours and publishes `site/` to GitHub Pages, retrying the publish step once.
+3. The mod loads `site/index.html` in a hidden browser panel and reads the data through the page title. If a data
+   file cannot be downloaded, the page uses the last good copy it kept.
+4. The panel warns when the data is more than two days old, or when a game patch has changed the build browser layout
+   since the mod was built.
 
 Players only install the mod. A new upload is needed only when the mod itself changes or a game patch breaks it.
 
@@ -20,7 +23,24 @@ Players only install the mod. A new upload is needed only when the mod itself ch
 - If a hero has fewer than 5, Emissary-and-above usage fills in (marked in the panel).
 - Tags: **Leaderboard** (the author's Steam name matches exactly one account on that hero's leaderboard) and
   **Trusted author** (listed in `feed/trusted_authors.json`).
-- Win rate is shown but not used for ordering: small samples swing a lot.
+- Win rate is never used for ordering: small samples swing a lot.
+
+## What each row tells you
+- **Win rate verdict:** the build against all the hero's *other* builds in the same rank range. "Above" or "below
+  average" only when the whole 95% confidence interval is on that side, otherwise "too close to tell"; no verdict under
+  100 matches. With hundreds of builds, a few clear-looking verdicts will still be luck, and the figures count only the
+  build a player had selected at the start of a match.
+- **Not updated since the patch:** the build was last saved before the newest game patch. Even small patches count, so
+  right after one most builds carry it. The usage figures cover 21 days, so they include earlier matches.
+- **Removed items:** shop items in the build that can no longer be bought.
+- **Gun, Spirit, Hybrid** (also filter buttons): the author's single Weapon or Spirit tag if there is one, otherwise the
+  split of souls between gun and spirit items outside optional categories (over 60% either way, else hybrid). The rule
+  matched 95% of authors' tags on 165 builds that it did not call hybrid.
+- **Built around:** items or abilities the author put in the build's tag slots.
+- **Rank** (next to the author): from their latest ranked match. **Copied from:** the build it was copied from, when
+  someone else wrote that one. **Title claims a win rate:** the name quotes a percentage, which is not checked.
+
+## Which builds are hidden
 - **Website builds** (published in bulk by a stats or build site) are hidden unless the player presses **Show website
   builds**, and never take a player-made build's place. A build counts if its author account is listed in
   `feed/website_builds.json` or its name contains a listed site. An unlisted account naming the same website on five or

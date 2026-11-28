@@ -5,6 +5,8 @@
 
 (function () {
   var SITE = '__SITE_URL__';            // set by scripts/build.ps1
+  var LAYOUT_ID = '__LAYOUT_ID__';      // fingerprint of the game layout this version was built on
+  var STYLES = [['', 'All'], ['gun', 'Gun'], ['spirit', 'Spirit'], ['hybrid', 'Hybrid']];
   var TIMEOUT_S = 8;
   var MAX_ATTEMPTS = 4;
   var WATCH_S = 0.7;
@@ -22,6 +24,7 @@
   var gameHero = null;                // the hero the game's browser is showing, once we can tell
   var loggedNames = '';
   var showWebsite = false;            // the player's choice, kept between openings
+  var styleChoice = 0;                // index into STYLES, kept between openings
 
   function log(text) { $.Msg('[TopBuilds] ' + text); }
   function find(id) { return root.FindChildTraverse(id); }
@@ -119,10 +122,13 @@
   function footer() {
     var made = Date.parse(String(index.updated).replace(' UTC', ':00Z').replace(' ', 'T'));
     var old = made && (Date.now() - made) / 3600000 > STALE_HOURS;
+    var changed = !!index.layout && /^[0-9a-f]{12}$/.test(LAYOUT_ID) && index.layout !== LAYOUT_ID;
     var l = find('TBFooter');
-    l.text = (old ? 'OUT OF DATE. ' : '') + 'Updated ' + safe(index.updated) +
-      '\nPhantom+ matches, last ' + Number(index.days) + ' days\nData: deadlock-api.com';
-    l.SetHasClass('tbStale', !!old);
+    l.text = (changed ? 'A game update changed the build browser. Look for a newer Top Builds.\n' : '') +
+      (old ? 'OUT OF DATE. ' : '') + 'Updated ' + safe(index.updated) +
+      '\nPhantom+ matches, last ' + Number(index.days) + ' days' +
+      (index.patch ? '\nLatest game patch: ' + safe(index.patch) : '') + '\nData: deadlock-api.com';
+    l.SetHasClass('tbStale', !!old || changed);
   }
 
   function heroName(id) {
@@ -153,35 +159,83 @@
     if (heroes[currentHero]) drawBuilds(heroes[currentHero]);
   }
 
+  // Playstyle filter buttons, with how many of the listed builds each would show. Hidden if the data has no styles.
+  function drawFilters(builds) {
+    var bar = find('TBFilters');
+    bar.RemoveAndDeleteChildren();
+    var styled = builds.some(function (b) { return !!b.style; });
+    bar.SetHasClass('tbNone', !styled);
+    if (!styled) return;
+    STYLES.forEach(function (style, i) {
+      var n = builds.filter(function (b) { return !style[0] || b.style === style[0]; }).length;
+      var b = button(bar, 'tbFilter', function () {
+        styleChoice = i;
+        topPanel().SetAttributeInt('topbuilds_style', i);
+        if (heroes[currentHero]) drawBuilds(heroes[currentHero]);
+      });
+      b.SetHasClass('tbChosen', i === styleChoice);
+      label(b, 'tbFilterName', style[1] + ' ' + n);
+    });
+  }
+
+  // How a build's win rate compares with the hero's other builds, without reading noise as quality.
+  function winRate(row, b) {
+    if (b.verdict === 'above' || b.verdict === 'below') {
+      label(row, b.verdict === 'above' ? 'tbGood' : 'tbBad', 'Win rate ' + b.verdict + ' average: ' +
+        Number(b.wr).toFixed(1) + '% (other builds ' + Number(b.average).toFixed(1) + '%)');
+    } else if (b.verdict === 'close') label(row, 'tbStats', 'Win rate: too close to tell');
+    else if (b.verdict === null) label(row, 'tbStats', 'Win rate: too few matches to judge');
+  }
+
+  function drawRow(list, b, number) {
+    var id = Number(b.id);
+    if (!(id > 0) || Math.floor(id) !== id) return;
+    var row = button(list, 'tbRow', function () { useBuild(id); });
+    label(row, 'tbName', number + '. ' + safe(b.name));
+    if (b.author) label(row, 'tbAuthor', 'by ' + safe(b.author) + (b.author_rank ? '  |  ' + safe(b.author_rank) : ''));
+    var tags = [];
+    if (b.site) tags.push('Website build: ' + safe(b.site));
+    if (b.trusted) tags.push('Trusted author');
+    if (b.leaderboard) tags.push('Leaderboard ' + safe(b.leaderboard));
+    if (b.tier === 'wide') tags.push('Emissary+ data');
+    if (tags.length) label(row, 'tbTags', tags.join('  |  '));
+    var about = [];
+    STYLES.forEach(function (style) { if (style[0] && style[0] === b.style) about.push(style[1]); });
+    if (Array.isArray(b.around) && b.around.length) about.push('Built around ' + b.around.map(safe).join(', '));
+    if (about.length) label(row, 'tbAbout', about.join('  |  '));
+    winRate(row, b);
+    var warnings = [];
+    var patch = /^\d{4}-(\d\d)-(\d\d)$/.exec(String(index.patch));
+    if (b.pre_patch && patch) warnings.push('Not updated since the ' + patch[1] + '-' + patch[2] + ' patch');
+    if (b.removed > 0) warnings.push('Uses ' + Number(b.removed) + ' removed item' + (b.removed > 1 ? 's' : ''));
+    if (b.claims_wr) warnings.push('Title claims a win rate');
+    if (warnings.length) label(row, 'tbWarn', warnings.join('  |  '));
+    if (b.copy_of) label(row, 'tbStats', 'Copied from ' + safe(b.copy_of));
+    // data published before verdicts existed only has the plain percentage
+    var plain = b.verdict === undefined && b.wr != null ? Number(b.wr).toFixed(1) + '% win  |  ' : '';
+    label(row, 'tbStats', Number(b.players) + ' players  |  ' + Number(b.matches) + ' matches  |  ' + plain +
+      safe(b.updated));
+  }
+
   function drawBuilds(file) {
     var list = find('TBList');
     list.RemoveAndDeleteChildren();
     var own = Array.isArray(file.builds) ? file.builds : [];
     var website = Array.isArray(file.website) ? file.website : [];
     websiteButton(website.length);
-    var builds = !showWebsite ? own : own.concat(website).sort(function (a, b) {
+    var listed = !showWebsite ? own : own.concat(website).sort(function (a, b) {
       return b.players - a.players || b.matches - a.matches;
     });
-    if (!builds.length) {
+    drawFilters(listed);
+    var style = find('TBFilters').BHasClass('tbNone') ? STYLES[0] : STYLES[styleChoice];
+    var builds = listed.filter(function (b) { return !style[0] || b.style === style[0]; });
+    if (!listed.length) {
       status(website.length ? 'No popular player-made builds for this hero yet.'
         : 'No popular recent builds for this hero yet.');
     } else if (otherHero()) status(otherHeroNote());
+    else if (!builds.length) status('No popular ' + style[1].toLowerCase() + ' builds for this hero right now.');
     else status('');
-    builds.forEach(function (b, i) {
-      var id = Number(b.id);
-      if (!(id > 0) || Math.floor(id) !== id) return;
-      var row = button(list, 'tbRow', function () { useBuild(id); });
-      label(row, 'tbName', (i + 1) + '. ' + safe(b.name));
-      if (b.author) label(row, 'tbAuthor', 'by ' + safe(b.author));
-      var tags = [];
-      if (b.site) tags.push('Website build: ' + safe(b.site));
-      if (b.trusted) tags.push('Trusted author');
-      if (b.leaderboard) tags.push('Leaderboard ' + safe(b.leaderboard));
-      if (b.tier === 'wide') tags.push('Emissary+ data');
-      if (tags.length) label(row, 'tbTags', tags.join('  |  '));
-      label(row, 'tbStats', Number(b.players) + ' players  |  ' + Number(b.matches) + ' matches  |  ' +
-        (b.wr == null ? '' : Number(b.wr).toFixed(1) + '% win  |  ') + safe(b.updated));
-    });
+    builds.forEach(function (b, i) { drawRow(list, b, i + 1); });
   }
 
   function showHero(id) {
@@ -192,6 +246,7 @@
     if (heroes[id]) return drawBuilds(heroes[id]);
     find('TBList').RemoveAndDeleteChildren();
     websiteButton(0);
+    drawFilters([]);
     status('Loading builds...');
     request(String(id), function (error, file) {
       if (!error) heroes[id] = file;
@@ -300,7 +355,7 @@
     status('Connecting...');
     request('index', function (error, data) {
       if (error || !data || !Array.isArray(data.heroes) || !data.ids) {
-        return status('Could not load build data. Check your connection and press Reload.');
+        return status('Could not load build data from GitHub Pages. Check your connection and press Reload.');
       }
       index = data;
       drawHeroGrid();
@@ -322,7 +377,10 @@
     find('TBReload').SetPanelEvent('onactivate', reload);
     find('TBWebsite').SetPanelEvent('onactivate', toggleWebsite);
     showWebsite = topPanel().GetAttributeInt('topbuilds_website', 0) === 1;
+    styleChoice = topPanel().GetAttributeInt('topbuilds_style', 0);
+    if (!STYLES[styleChoice]) styleChoice = 0;
     websiteButton(0);
+    drawFilters([]);
     reload();
     watch();
   }
